@@ -37,6 +37,7 @@ interface VideoPlayerProps {
   drawerOpen: boolean;
   drawerPinned: boolean;
   theaterMode: boolean;
+  relayAvailable: boolean;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   onOpenDrawer: () => void;
   onCloseDrawer: () => void;
@@ -69,6 +70,7 @@ export function VideoPlayer({
   drawerOpen,
   drawerPinned,
   theaterMode,
+  relayAvailable,
   searchInputRef,
   onOpenDrawer,
   onCloseDrawer,
@@ -154,13 +156,13 @@ export function VideoPlayer({
     autoFallbackAttemptedRef.current = null;
     const isPageHttps = window.location.protocol === 'https:';
     const initialMode: PlaybackMode =
-      isPageHttps && !channel.isHttps ? 'relay' : 'direct';
+      relayAvailable && isPageHttps && !channel.isHttps ? 'relay' : 'direct';
     setPlaybackMode(initialMode);
     setQualityLevels([]);
     setSelectedLevel(-1);
     setQualityMenuOpen(false);
     setErrorMessage('');
-  }, [channel?.id, channel?.isHttps]);
+  }, [channel?.id, channel?.isHttps, relayAvailable]);
 
   // Attach HLS / native stream
   useEffect(() => {
@@ -175,10 +177,19 @@ export function VideoPlayer({
       hlsRef.current = null;
     }
 
-    const sourceUrl = playbackMode === 'relay' ? channel.relayUrl : channel.url;
+    const useRelay = relayAvailable && playbackMode === 'relay';
+    const sourceUrl = useRelay ? channel.relayUrl : channel.url;
     if (!isSafeHttpUrl(sourceUrl)) {
       setStatus('error');
       setErrorMessage('This channel has an invalid stream address.');
+      return;
+    }
+
+    if (!relayAvailable && window.location.protocol === 'https:' && !channel.isHttps) {
+      setStatus('error');
+      setErrorMessage(
+        'This channel uses an HTTP-only stream that browsers block on HTTPS pages. Try another channel.'
+      );
       return;
     }
 
@@ -214,6 +225,7 @@ export function VideoPlayer({
     const fallbackOrError = (message: string) => {
       if (cancelled) return;
       if (
+        relayAvailable &&
         playbackMode === 'direct' &&
         autoFallbackAttemptedRef.current !== channel.id
       ) {
@@ -274,8 +286,8 @@ export function VideoPlayer({
 
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           fallbackOrError(
-            playbackMode === 'relay'
-              ? 'This stream is currently offline or unreachable.'
+            !relayAvailable || playbackMode === 'relay'
+              ? 'This stream is currently offline or blocked by the broadcaster.'
               : 'Direct connection failed — switching to relay or try another channel.'
           );
         } else {
@@ -306,7 +318,7 @@ export function VideoPlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [channel?.id, channel?.url, channel?.relayUrl, channel?.streamKind, playbackMode, retryToken]);
+  }, [channel?.id, channel?.url, channel?.relayUrl, channel?.streamKind, playbackMode, relayAvailable, retryToken]);
 
   const togglePlayPause = useCallback(() => {
     const video = videoRef.current;
@@ -458,8 +470,8 @@ export function VideoPlayer({
         isFullscreen
           ? 'h-screen w-screen rounded-none'
           : theaterMode
-          ? 'aspect-[16/9] max-h-[78vh] rounded-none border-y border-white/[0.08]'
-          : 'aspect-[16/9] min-h-[300px] max-h-[72vh] rounded-xl border border-white/[0.08]'
+          ? 'h-[clamp(320px,56.25vw,78vh)] rounded-none border-y border-white/[0.08]'
+          : 'h-[clamp(300px,54vw,72vh)] rounded-none sm:rounded-xl border border-white/[0.08]'
       }`}
     >
       {/* Video Element */}
@@ -473,6 +485,7 @@ export function VideoPlayer({
         onError={() => {
           if (!channel) return;
           if (
+            relayAvailable &&
             playbackMode === 'direct' &&
             autoFallbackAttemptedRef.current !== channel.id
           ) {
@@ -614,13 +627,15 @@ export function VideoPlayer({
               <RefreshCw className="w-3.5 h-3.5" />
               Retry
             </button>
-            <button
-              type="button"
-              onClick={() => handleRetry(playbackMode === 'direct' ? 'relay' : 'direct')}
-              className="px-4 py-2 rounded-lg text-xs font-medium bg-[#1A2029] text-[#E5E9F0] border border-white/[0.1] hover:bg-[#232B38] transition-colors cursor-pointer"
-            >
-              Try {playbackMode === 'direct' ? 'relay mode' : 'direct mode'}
-            </button>
+            {relayAvailable && (
+              <button
+                type="button"
+                onClick={() => handleRetry(playbackMode === 'direct' ? 'relay' : 'direct')}
+                className="px-4 py-2 rounded-lg text-xs font-medium bg-[#1A2029] text-[#E5E9F0] border border-white/[0.1] hover:bg-[#232B38] transition-colors cursor-pointer"
+              >
+                Try {playbackMode === 'direct' ? 'relay mode' : 'direct mode'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onNextChannel}
@@ -709,14 +724,16 @@ export function VideoPlayer({
 
             {/* Right Utility Controls */}
             <div className="flex items-center gap-1 sm:gap-1.5 relative">
-              <button
-                type="button"
-                onClick={() => handleRetry(playbackMode === 'direct' ? 'relay' : 'direct')}
-                title="Switch between direct playback and server relay"
-                className="hidden sm:inline-flex items-center px-2.5 h-8 rounded-md text-[11px] font-medium text-white/80 hover:text-white bg-white/[0.08] hover:bg-white/[0.15] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {playbackMode === 'relay' ? 'Relay' : 'Direct'}
-              </button>
+              {relayAvailable && (
+                <button
+                  type="button"
+                  onClick={() => handleRetry(playbackMode === 'direct' ? 'relay' : 'direct')}
+                  title="Switch between direct playback and server relay"
+                  className="hidden sm:inline-flex items-center px-2.5 h-8 rounded-md text-[11px] font-medium text-white/80 hover:text-white bg-white/[0.08] hover:bg-white/[0.15] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {playbackMode === 'relay' ? 'Relay' : 'Direct'}
+                </button>
+              )}
 
               {qualityLevels.length > 1 && (
                 <div className="relative">

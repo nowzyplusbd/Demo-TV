@@ -6,7 +6,8 @@ import {
   RefreshCw,
   Star,
 } from 'lucide-react';
-import type { CategorySummary, Channel, PlaylistResponse } from './types';
+import type { CategorySummary, Channel } from './types';
+import { loadPlaylistWithFallback } from './lib/playlist';
 import { VideoPlayer } from './components/VideoPlayer';
 import { ChannelGrid } from './components/ChannelGrid';
 import { ChannelLogo } from './components/ChannelLogo';
@@ -35,6 +36,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string>('');
+  const [relayAvailable, setRelayAvailable] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -67,13 +69,8 @@ export default function App() {
     setLoadError('');
 
     try {
-      const endpoint = forceRefresh ? '/api/playlist?refresh=1' : '/api/playlist';
-      const response = await fetch(endpoint);
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error || `Failed to load playlist (HTTP ${response.status})`);
-      }
-      const data = (await response.json()) as PlaylistResponse;
+      const { data, relayAvailable: hasRelay } = await loadPlaylistWithFallback(forceRefresh);
+      setRelayAvailable(hasRelay);
       setChannels(data.channels);
       setCategories(data.categories);
 
@@ -314,11 +311,11 @@ export default function App() {
           }
         >
           {loading ? (
-            <div className="aspect-[16/9] min-h-[300px] max-h-[72vh] rounded-none sm:rounded-xl bg-[#11151B] border border-white/[0.07] animate-pulse flex items-center justify-center">
+            <div className="w-full h-[clamp(300px,54vw,72vh)] rounded-none sm:rounded-xl bg-[#11151B] border border-white/[0.07] animate-pulse flex items-center justify-center">
               <p className="text-sm text-[#8E98A8]">Loading live channel playlist...</p>
             </div>
           ) : loadError && channels.length === 0 ? (
-            <div className="aspect-[16/9] min-h-[300px] max-h-[60vh] rounded-none sm:rounded-xl bg-[#11151B] border border-white/[0.08] flex flex-col items-center justify-center px-6 text-center">
+            <div className="w-full h-[clamp(300px,54vw,60vh)] rounded-none sm:rounded-xl bg-[#11151B] border border-white/[0.08] flex flex-col items-center justify-center px-6 text-center">
               <h1 className="font-display text-xl font-semibold text-white">
                 Could not load playlist
               </h1>
@@ -343,6 +340,7 @@ export default function App() {
               drawerOpen={drawerOpen}
               drawerPinned={drawerPinned}
               theaterMode={theaterMode}
+              relayAvailable={relayAvailable}
               searchInputRef={searchInputRef}
               onOpenDrawer={() => setDrawerOpen(true)}
               onCloseDrawer={() => setDrawerOpen(false)}
